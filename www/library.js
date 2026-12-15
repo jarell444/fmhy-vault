@@ -113,12 +113,20 @@ async function sync() {
       showToast("Sync failed. Check your connection.");
       return;
     }
+    const previous = resources;
     resources = [...new Map(parts.flat().map((i) => [i.id, i])).values()];
     await saveDatasetToCache(resources);
     localStorage.setItem(
       META_STORAGE_KEY,
       new Date().toLocaleString() + (failed ? " · Partial sync" : ""),
     );
+    try {
+      if (previous.length)
+        localStorage.setItem(changesKey, JSON.stringify(directoryChanges(previous, resources)));
+      else localStorage.removeItem(changesKey);
+    } catch {
+      localStorage.removeItem(changesKey);
+    }
     showToast(failed ? "Some categories could not refresh" : "Library updated");
   } catch {
     showToast("Could not cache this update");
@@ -132,5 +140,39 @@ async function sync() {
     const focus = document.activeElement?.id === "query";
     render();
     if (focus) $("#query").focus();
+  }
+}
+
+// A resource may appear in multiple categories. Count each URL once and
+// compare its full set of listings without depending on their order.
+function directoryChanges(previous, next) {
+  function index(rows) {
+    const groups = new Map();
+    for (const row of rows) {
+      if (!groups.has(row.url)) groups.set(row.url, []);
+      groups.get(row.url).push(JSON.stringify([row.categoryId, row.title,
+        row.desc, row.subcategory, row.starred, row.mirrors]));
+    }
+    return groups;
+  }
+  const before = index(previous);
+  const after = index(next);
+  const changes = { added: 0, updated: 0, removed: 0, examples: [] };
+  for (const [url, rows] of after) {
+    const old = before.get(url);
+    if (!old) changes.added++;
+    else if (old.sort().join("\n") !== rows.sort().join("\n")) changes.updated++;
+    else continue;
+    if (changes.examples.length < 12) changes.examples.push(url);
+  }
+  for (const url of before.keys()) if (!after.has(url)) changes.removed++;
+  return changes;
+}
+const changesKey = "fmhy_latest_changes";
+function latestChanges() {
+  try {
+    return JSON.parse(localStorage.getItem(changesKey));
+  } catch {
+    return null;
   }
 }

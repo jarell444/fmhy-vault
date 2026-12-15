@@ -85,6 +85,141 @@ with sync_playwright() as engine:
         for tab in ("Home", "Browse", "Saved", "Settings"):
             click("go:" + tab)
             assert page.evaluate("document.body.scrollWidth<=innerWidth"), (width, tab)
+    # Reproduce guide links and comparison rows from the Music directory.
+    page.evaluate("""() => {
+      resources = parseFMHYMarkdown([
+        '## ▷ Streaming Apps',
+        '* 🌐 **[/music streaming/](https://example.org)** or [Wiki](https://wiki.example) - Streaming Service Comparisons',
+        '* ↪️ **[Spotify Clients](https://www.reddit.com/r/FREEMEDIAHECKYEAH/wiki/audio/)**',
+        '## Audio Players',
+        '* [Player](https://github.com/example/player)',
+      ].join('\\n'), 'audio', 'Music')
+    }""")
+    page.set_viewport_size({"width": 360, "height": 800})
+    click("go:Browse")
+    click("go:audio")
+    assert page.locator("article").count() == 3
+    assert "Music Streaming" in page.locator("article").first.inner_text()
+    assert page.locator("article small").first.inner_text() == "Streaming Service Comparisons"
+    assert page.locator("article small").nth(1).inner_text() == "reddit.com"
+    page.wait_for_selector('.mark.loaded img[src="brands/spotify.svg"]')
+    assert page.locator("article .mark svg").first.is_visible()
+    click("subcategories")
+    assert "3" in page.locator(".options .active").inner_text()
+    page.fill("#subcategories input", "players")
+    page.locator(".options button").click()
+    page.wait_for_selector("#subcategories", state="hidden")
+    assert page.locator("article").count() == 1
+    click("subcategories")
+    assert "Audio Players" in page.locator(".options .active").inner_text()
+    page.go_back()
+    page.wait_for_selector("#subcategories", state="hidden")
+    assert page.locator(".sub-trigger").inner_text() == "Audio Players"
+    click("subcategories")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#subcategories", state="hidden")
+    click("subcategories")
+    page.locator(".options button").first.click()
+    page.wait_for_selector("#subcategories", state="hidden")
+    assert page.locator("article").count() == 3
+    click("go:Settings")
+    click("go:Appearance")
+    click("icons:Online")
+    page.route("https://icons.duckduckgo.com/**", lambda route: route.abort())
+    with page.expect_request("https://icons.duckduckgo.com/ip3/example.org.ico"):
+        click("go:Browse")
+        click("go:audio")
+    page.wait_for_selector("article:first-of-type .mark img", state="detached")
+    assert page.locator("article .mark svg").first.is_visible()
+    click("go:Settings")
+    click("go:About FMHY Vault")
+    assert page.locator(".about").is_visible()
+    assert page.locator(".stats").inner_text().startswith("3")
+    click("go:Settings")
+    click("go:Base64 utility")
+    for action in ("paste", "decodeText", "encode", "copyOutput"):
+        assert page.locator(f'[data-action="{action}"]').bounding_box()["height"] >= 44
+    page.fill("#raw", "SGVsbG8=")
+    click("decodeText")
+    assert page.input_value("#output") == "Hello"
+    click("go:Settings")
+    click("go:Privacy")
+    assert not page.is_checked("#remember")
+    page.check("#remember")
+    page.evaluate("""() => {
+      resources = Array.from({length: 40}, (_, i) => ({
+        ...resources[2], url: 'https://github.com/example/' + i, title: 'Player ' + i
+      }));
+      library.groups = Array.from({length: 25}, (_, i) => 'Collection ' + i);
+      main.addEventListener('click', e => {
+        if (e.target.closest('.row a')) e.preventDefault();
+      });
+    }""")
+    click("go:Browse")
+    click("go:audio")
+    click("sort")
+    click("order:Z–A")
+    assert page.locator("article").first.inner_text().startswith("Player 9")
+    page.locator(".row a").first.click()
+    click("go:Home")
+    assert "Recently visited" in page.locator("main").inner_text()
+    assert page.evaluate("visitUrls().length") == 1
+    click("go:Browse")
+    click("go:audio")
+    page.locator(".row a").nth(10).click(delay=650)
+    page.wait_for_selector("#actions[open]")
+    assert page.evaluate("visitUrls().length") == 1
+    before = page.evaluate("scrollY")
+    assert before > 0
+    page.mouse.move(180, 10)
+    page.mouse.wheel(0, 450)
+    page.wait_for_timeout(200)
+    assert page.evaluate("scrollY") == before
+    page.mouse.move(180, 500)
+    page.mouse.wheel(0, 450)
+    page.wait_for_function("document.querySelector('#actions').scrollTop > 0")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#actions", state="hidden")
+    assert page.evaluate("scrollY") == before
+    page.mouse.wheel(0, 300)
+    page.wait_for_function("scrollY > " + str(before))
+    click("go:Settings")
+    click("go:Privacy")
+    page.uncheck("#remember")
+    assert page.evaluate("localStorage.getItem(historyKey)") is None
+    assert page.evaluate("latestChanges().removed") == 0
+    changes = page.evaluate("""directoryChanges(
+      [{url:'x'}, {url:'y'}, {url:'z'}],
+      [{url:'x'}, {url:'y', title:'New'}, {url:'a'}, {url:'a'}])""")
+    assert changes == {"added": 1, "removed": 1, "updated": 1, "examples": ["y", "a"]}
+    click("go:Settings")
+    click("go:Appearance")
+    click("theme:Midnight")
+    click("accent:Rose")
+    click("header:Plain")
+    click("motion:Quick")
+    page.check("#haptics")
+    page.reload()
+    page.wait_for_selector(".Midnight.quick.Compact .appearance")
+    assert page.is_checked("#haptics")
+    assert page.evaluate("currentAccent()") == "Rose"
+    assert page.evaluate("document.body.dataset.header") == "Plain"
+    page.emulate_media(reduced_motion="reduce")
+    page.wait_for_selector("body.reduce")
+    click("go:Browse")
+    assert page.evaluate("document.getAnimations().length") == 0
+    page.emulate_media(reduced_motion="no-preference")
+    click("go:Settings")
+    click("go:Appearance")
+    click("motion:Off")
+    assert page.evaluate("motionOff()")
+    page.set_viewport_size({"width": 320, "height": 720})
+    page.locator("#size").press("End")
+    assert page.locator("output").inner_text() == "21 px"
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    click("resetStyle")
+    assert page.evaluate("currentAccent()") == "Cyan"
+    assert not page.is_checked("#haptics")
     assert not errors, errors
     browser.close()
 server.shutdown()

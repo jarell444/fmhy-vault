@@ -1,98 +1,58 @@
-<p align="center">⚡ FMHY Vault</p>
+<div align="center">
+  <img src="assets/icon.png" alt="FMHY" width="156">
+  <h1>FMHY Vault</h1>
+  <p>Browse the <a href="https://fmhy.net/">Free Media Heck Yeah</a> directory on Android.<br>Find a resource, save it to a collection and keep the directory available offline.</p>
+  <p><a href="https://github.com/jarell444/fmhy-vault/releases/latest/download/FMHY-Vault.apk"><strong>Download the Android APK</strong></a> · <a href="https://github.com/jarell444/fmhy-vault/releases/latest">Release notes &amp; checksum</a> · <a href="#install-or-upgrade">Upgrade guide</a></p>
+</div>
+
+> **Coming from the public v1.1 release?** Export your Essentials backup and verify that you have the JSON file before uninstalling. Android requires a fresh install because the signing certificate changed.
 
 <p align="center">
-  <strong>An unofficial AMOLED Android companion for FMHY.</strong>
-  <br />
-  Explore, organise and discover thousands of resources through a clean, mobile-first experience.
-</p><p align="center">
-  <img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
-  <img src="https://img.shields.io/badge/Theme-AMOLED-00D9F5?style=for-the-badge" />
-  <img src="https://img.shields.io/badge/Built%20with-Capacitor-119EFF?style=for-the-badge&logo=capacitor&logoColor=white" />
-  <img src="https://img.shields.io/badge/Project-Unofficial-FFD43B?style=for-the-badge" />
+  <img src="screenshots/browse.png" alt="Browse nine categories on the black Vault theme" width="31%">
+  <img src="screenshots/music.png" alt="Searchable Music subcategories with resource counts" width="31%">
+  <img src="screenshots/appearance.png" alt="Midnight theme with a rose accent and glow header" width="31%">
 </p>
 
-✨ About
+## What’s new in 2.0
 
-FMHY Vault is an independent, unofficial Android application inspired by "FMHY (Free Media Heck Yeah)" (https://fmhy.net/).
+**Find things faster.** Browse nine categories, search subcategories by name and sort results alphabetically. Switch between All, Recommended and Saved. Resource cards now have cleaner descriptions, recognisable logos and expandable alternate links.
 
-Designed with a focus on usability, organisation and a true AMOLED-friendly aesthetic, FMHY Vault brings the extensive FMHY resource collection into a convenient mobile experience.
+**Build your own library.** Long-press a card or tap its three dots to share a link, pin it to Home or file it in a collection. Export bookmarks, pins and collections as JSON in Settings → Backup & restore.
 
-🚀 Features
+**Make it yours.** Try Vault for a true black background, Midnight for deep blue or Material for softer colours. Mix seven accents with Wave, Glow or Plain headers. Adjust density, text size, motion and optional haptics in Settings → Appearance.
 
-⚡ Resource Library
+**Catch up after a sync.** Settings → What’s new compares unique links with your previous download. It shows additions, updates and removals alongside a selection of changed resources. Bookmarks survive directory removals.
 
-Browse thousands of FMHY resources in one convenient place.
+**Use the tools offline.** The Base64 utility encodes and decodes on your device. Base64 is not encryption. You can browse the cached directory offline, but opening external sites needs a connection.
 
-🔄 Automatic Resource Sync
+## Install or upgrade
 
-Refresh and synchronise the latest available resources.
+1. Download **FMHY-Vault.apk** from [GitHub Releases](https://github.com/jarell444/fmhy-vault/releases/latest). The adjacent SHA-256 file lets you check the download.
+2. **Public v1.1** users should export Essentials to a safe location, verify the backup, then uninstall v1.1. Uninstalling clears local app data. **Phase 3 testers** can install over the test build because the certificate matches.
+3. Open the APK on Android and approve the installation. If prompted, allow installation from your browser or file manager for this install.
+4. Connect to the internet for the first sync. Restore any Essentials or Vault backup under **Settings → Backup & restore → Import JSON**.
 
-⭐ Starred Resources
+## Privacy
 
-Keep your favourite resources easily accessible.
+Bookmarks, settings and cached directory data stay on your device. Recently visited is off by default. Enable it in Settings → Privacy to keep the last 30 resources you open. Turning it off clears the list. Backups exclude visit history.
 
-📌 My Essentials
+Sync downloads directory files from [fmhy/edit](https://github.com/fmhy/edit) on GitHub. Local icons are bundled. Choosing Online icons sends additional site domains to DuckDuckGo. Opening a resource connects to its destination.
 
-Pin frequently used resources for quick access.
+## Development
 
-🔍 Search
+Use Node.js 20, JDK 17, Android SDK 34 and ImageMagick. From a clean checkout run the following commands.
 
-Find websites, tools, ROMs and other resources with ease.
+```sh
+npm install
+npx cap add android
+npx cap sync android
+bash scripts/prepare-android.sh
+cd android
+./gradlew assembleDebug
+```
 
-🔒 Base64 Decoding
+For browser development run `python -m http.server 8080 --directory www` from the repository root. Run `python tests/smoke.py` with Python Playwright and Chromium installed. For distribution, build with `assembleRelease` and sign the resulting APK with the same private signing identity as the previous release. Keep signing material outside the repository.
 
-Easily get to where you're headed with a built in decoder.
+## Credits
 
-🗂️ Category Browsing
-
-Explore resources through organised categories.
-
-🔗 Multiple Mirrors
-
-Access alternative links where available.
-
-📥 Import & Export
-
-Import and export your saved essentials.
-
-🌑 AMOLED Interface
-
-A dark, minimal interface with vibrant cyan and yellow accents, designed with AMOLED displays in mind.
-
-📸 Screenshots
-
-<p align="center">
-  <img src="screenshots/Screenshot_20261112_035524_FMHY%20Vault.jpg" alt="FMHY Vault main dashboard" width="320" />
-  <br />
-  <em>FMHY Vault — Main dashboard</em>
-</p>🛠️ Built With
-
-- HTML
-- CSS
-- JavaScript
-- Capacitor
-
-⚠️ Disclaimer
-
-FMHY Vault is an unofficial, independently developed project. It is not affiliated with, endorsed by, or officially maintained by FMHY or its contributors.
-
-All linked websites, tools and third-party resources belong to their respective owners. Users are responsible for complying with applicable laws and the terms of any services they access.
-
-🤖 Development Disclaimer
-
-FMHY Vault was developed with assistance from AI-powered coding tools using a process commonly known as vibe coding.
-
-While every effort has been made to create a functional and useful application, the code may contain bugs, unexpected behaviour or areas that could be improved. Contributions, suggestions and bug reports are welcome!
-
-🙌 Credits
-
-- "FMHY" (https://fmhy.net/) — The original resource collection and community.
-- "Capacitor" (https://capacitorjs.com/) — Cross-platform application framework.
-
----
-
-<p align="center">
-  <strong>⚡ FMHY Vault</strong>
-  <br />
-  <sub>Built independently. Inspired by the community.</sub>
-</p>
+FMHY Vault is an independent, unofficial project built with [Capacitor](https://capacitorjs.com/) and assistance from AI coding tools. It is unaffiliated with FMHY. Thanks to the FMHY community for maintaining the directory, [Lucide](www/lucide-license.txt) for interface icons and [Simple Icons](www/brands/LICENSE.md) for brand artwork. Third-party sites and trademarks belong to their owners. Follow applicable laws and service terms when using external resources.

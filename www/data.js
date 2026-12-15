@@ -220,8 +220,22 @@ function formatMirrorLabel(rawLabel, url, index) {
   return cleaned;
 }
 
+function cleanTitle(title) {
+  return title.trim().replace(/^\/(.+)\/$/, (_, name) =>
+    name.replace(/\b[a-z]/g, c => c.toUpperCase()));
+}
+
+// Also used when displaying previously synced cards and saved bookmarks.
+function cleanSummary(text) {
+  return String(text || "")
+    .replace(/^(?:(?:🌐|↪|➡|🔗|⭐|🌟)\ufe0f?\s*)+/u, "")
+    .replace(/^(?:or\b\s*)+(?:\([^)]*\)\s*-\s*|[-–—:|,/]\s*)?/i, "")
+    .replace(/^[-–—:|,/]\s+/, "")
+    .trim();
+}
+
 function cleanDescriptionText(rawLine) {
-  let desc = rawLine
+  const desc = rawLine
     .replace(/^[-*+▷]\s+/, "")
     .replace(/⭐|🌟|:star:|\{\.star\}/g, "")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, "")
@@ -234,7 +248,7 @@ function cleanDescriptionText(rawLine) {
     .replace(/\s+/g, " ")
     .trim();
 
-  return desc.replace(/^or\s+(?:\([^)]*\)\s*-\s*)?/i, "");
+  return cleanSummary(desc);
 }
 
 function parseFMHYMarkdown(markdownText, categoryId, categoryLabel) {
@@ -295,17 +309,14 @@ function parseFMHYMarkdown(markdownText, categoryId, categoryLabel) {
       url: m.url,
     }));
 
-    let desc = cleanDescriptionText(rawLine);
-    if (!desc) {
-      desc = `${currentSubcategory} resource`;
-    }
+    const desc = cleanDescriptionText(rawLine);
 
     items.push({
       id: `${categoryId}_${primary.url}`,
-      title: primaryTitle,
+      title: cleanTitle(primaryTitle),
       url: primary.url,
       mirrors: mirrors,
-      desc: desc,
+      desc,
       starred: isStarred,
       categoryId: categoryId,
       categoryLabel: categoryLabel,

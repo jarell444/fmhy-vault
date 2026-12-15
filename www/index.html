@@ -13,12 +13,24 @@
   <body>
     <main></main>
     <nav aria-label="Main"></nav>
-    <dialog></dialog>
+    <dialog id="actions" aria-labelledby="menu-title"></dialog>
+    <dialog id="subcategories" aria-labelledby="sub-title">
+      <div class="sheet-head">
+        <div class="grip"></div>
+        <button class="close" aria-label="Close subcategories"></button>
+        <h2 id="sub-title">Subcategories</h2>
+        <small></small>
+      </div>
+      <label class="search"><input type="search" aria-label="Search subcategories" placeholder="Search subcategories" /></label>
+      <div class="options"></div>
+    </dialog>
     <div role="status" id="toast"></div>
     <input type="file" accept=".json,application/json" hidden id="backup" />
     <script src="icons.js"></script>
     <script src="data.js"></script>
     <script src="library.js"></script>
+    <script src="resources.js"></script>
+    <script src="appearance.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

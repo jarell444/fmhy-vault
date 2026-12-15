@@ -23,21 +23,13 @@ const settings = {
   Appearance: "palette",
   "Home shortcuts": "layout-grid",
   "Sync & offline": "cloud",
+  "What’s new": "sparkles",
   "Backup & restore": "database",
   Privacy: "lock",
   "Base64 utility": "code-xml",
   "About FMHY Vault": "info",
 };
 let prefs = JSON.parse(localStorage.getItem("appearance") || "{}");
-function apply() {
-  document.body.className = [
-    prefs.theme || "Vault",
-    prefs.density || "",
-    prefs.reduce ? "reduce" : "",
-  ].join(" ");
-  document.documentElement.style.fontSize = (prefs.size || 16) + "px";
-  localStorage.setItem("appearance", JSON.stringify(prefs));
-}
 apply();
 let timer;
 function showToast(text) {
@@ -70,18 +62,16 @@ function tiles(home) {
     })
     .join("")}</div>`;
 }
-const mark = (item) =>
-  `<b class="mark" style="--tint:${categories[item.categoryId]?.[2] || "#55dfe8"}">${h(item.title.slice(0, 1).toUpperCase())}</b>`;
 let visible = [];
 function card(item) {
   const index = visible.push(item) - 1;
   const saved = library.items.find((i) => i.url === item.url);
   const token = findBase64InText(String(item.desc || ""));
   return `<article class="panel"><div class="row">
- ${link(item, mark(item) + `<span>${h(item.title)}${item.starred ? '<strong aria-label="Recommended">★</strong>' : ""}<small>${h(item.desc || extractDomain(item.url))}</small></span>`)}
- ${button("save:" + index, icon("bookmark"), saved ? "filled" : "", saved ? "Manage bookmark" : "Save " + item.title)}
- ${button("menu:" + index, icon("ellipsis"), "", "More for " + item.title)}</div>
- ${item.mirrors?.length ? `<details><summary>${item.mirrors.length} more link${item.mirrors.length === 1 ? "" : "s"}</summary>${item.mirrors.map((m) => link(m, h(m.label || extractDomain(m.url)) + icon("external-link"))).join("")}</details>` : ""}
+ ${link(item, mark(item) + `<span>${h(cleanTitle(item.title))}${item.starred ? `<strong aria-label="Recommended">${icon("star")}</strong>` : ""}<small>${h(cleanSummary(item.desc) || extractDomain(item.url))}</small></span>`)}
+ ${button("save:" + index, icon("bookmark"), saved ? "filled" : "", saved ? "Manage bookmark" : "Save " + cleanTitle(item.title))}
+ ${button("menu:" + index, icon("ellipsis"), "", "More for " + cleanTitle(item.title))}</div>
+ ${item.mirrors?.length ? `<details><summary>${icon("chevron-down")}${item.mirrors.length} more link${item.mirrors.length === 1 ? "" : "s"}</summary>${item.mirrors.map((m) => link(m, h(m.label || extractDomain(m.url)) + icon("external-link"))).join("")}</details>` : ""}
  ${token ? button("decode:" + index, "Decode Base64") : ""}</article>`;
 }
 const fresh = (page) => ({
@@ -89,10 +79,15 @@ const fresh = (page) => ({
   q: "",
   filter: page === "Recommended" ? "Recommended" : "All",
   sub: "",
+  order: "Default",
   limit: 40,
   y: 0,
 });
 let view = history.state || fresh("Home");
+if (view.sheet) {
+  view = { ...view, sheet: false };
+  history.replaceState(view, "");
+}
 function navigate(page, extra = {}) {
   history.replaceState({ ...view, token: undefined, y: scrollY }, "");
   view = { ...fresh(page), ...extra };
@@ -100,20 +95,24 @@ function navigate(page, extra = {}) {
   render();
   scrollTo(0, 0);
   if (page === "Search") $("#query").focus();
-  if (!prefs.reduce && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-    main.animate(
-      [
-        { opacity: 0.65, transform: "translateY(5px)" },
-        { opacity: 1, transform: "none" },
-      ],
-      160,
-    );
+  enterPage();
 }
 onpopstate = (e) => {
+  if (sheet.open) {
+    sheet.close();
+    history.replaceState({ ...view, y: scrollY }, "");
+    render();
+    $(".sub-trigger")?.focus({ preventScroll: true });
+    return;
+  }
+  if (e.state?.sheet) {
+    return openSubcategories(true);
+  }
   modal.close();
   view = e.state || fresh("Home");
   render();
   scrollTo(0, view.y);
+  enterPage(true);
 };
 history.scrollRestoration = "manual";
 function search(home = false) {
@@ -134,9 +133,8 @@ function results() {
   const query = q.trim().toLowerCase();
   const saved =
     page === "Saved" || page === "Collection" || page === "Home shortcuts";
-  let list = saved ? library.items : resources;
+  let list = page === "Recently visited" ? recentItems() : saved ? library.items : resources;
   if (categories[page]) list = list.filter((i) => i.categoryId === page);
-  const subs = [...new Set(list.map((i) => i.subcategory).filter(Boolean))];
   const urls = new Set(library.items.map((i) => i.url));
   list = list.filter(
     (i) =>
@@ -150,7 +148,10 @@ function results() {
           .toLowerCase()
           .includes(query)),
   );
-  if (query)
+  if (view.order === "A–Z" || view.order === "Z–A") {
+    const direction = view.order === "A–Z" ? 1 : -1;
+    list.sort((a, b) => direction * a.title.localeCompare(b.title));
+  } else if (query)
     list.sort(
       (a, b) =>
         Number(b.title.toLowerCase().includes(query)) -
@@ -193,16 +194,18 @@ function results() {
   }
   return (
     (categories[page]
-      ? `<select aria-label="Subcategory"><option value="">All subcategories</option>${subs.map((s) => `<option ${s === sub ? "selected" : ""}>${h(s)}</option>`).join("")}</select>`
+      ? `<button class="search sub-trigger" aria-haspopup="dialog" aria-controls="subcategories" data-action="subcategories">${icon("folder")}<span>${h(sub || "All subcategories")}</span>${icon("chevron-down")}</button>`
       : "") +
     (saved ? "" : chips("filter", ["All", "Recommended", "Saved"], filter)) +
     (page === "Home shortcuts"
       ? "<p>Open a bookmark to pin or unpin it.</p>"
       : "") +
     (page === "Collection" ? button("delete", "Delete collection") : "") +
+    (categories[page] || page === "Search"
+      ? `<div class="result-bar"><small>${list.length} results</small>${button("sort", icon("sort") + (view.order === "Default" || !view.order ? "Sort" : view.order), "panel")}</div>`
+      : list.length ? `<small>${list.length} results</small>` : "") +
     (list.length
-      ? `<small>${list.length} results</small>` +
-        body +
+      ? body +
         (list.length > limit ? button("more", "Show more", "wide active") : "")
       : `<p>${saved && !library.items.length ? "Tap a bookmark to save a resource here." : syncing ? "Loading resources…" : "No matches. Try another search or filter."}</p>`)
   );
@@ -216,15 +219,25 @@ function uniqueByUrl(items) {
   });
 }
 function home() {
+  const recent = recentItems();
+  const changes = latestChanges();
   const pins = library.items.filter((i) => i.pinned);
   return (
     search(true) +
+    (changes && (changes.added || changes.updated || changes.removed)
+      ? button("go:What’s new", icon("sparkles") +
+        `<span>What’s new<small>${changes.added} new · ${changes.updated} updated · ${changes.removed} removed</small></span>` +
+        icon("chevron-right"), "wide panel") : "") +
     heading("Essentials", "Saved") +
     (pins.length
       ? `<div class="rail">${pins.map((i) => link(i, mark(i) + h(i.title))).join("")}</div>`
       : "<p>Save a resource and pin it here for quick access.</p>") +
     heading("Categories", "Browse") +
     tiles(true) +
+    (recent.length
+      ? heading("Recently visited", "Recently visited") +
+        recent.slice(0, 3).map(card).join("")
+      : "") +
     heading("Recommended", "Recommended") +
     uniqueByUrl(resources.filter((i) => i.starred))
       .slice(0, 6)
@@ -252,38 +265,33 @@ function settingsPage(page) {
         )
         .join("");
     case "Appearance":
-      return (
-        heading("Theme") +
-        '<div class="themes">' +
-        ["Vault", "Material"]
-          .map((t) =>
-            button(
-              "theme:" + t,
-              `<div class="preview ${t}">Browse <div>${Object.values(categories)
-                .slice(0, 6)
-                .map(([, s, c]) => `<i style="--tint:${c}">${icon(s)}</i>`)
-                .join("")}</div></div>${t}`,
-              (prefs.theme || "Vault") === t ? "active" : "",
-            ),
-          )
-          .join("") +
-        "</div>" +
-        heading("List density") +
-        chips(
-          "density",
-          ["Comfortable", "Compact"],
-          prefs.density || "Comfortable",
-        ) +
-        heading("Text size") +
-        `<input aria-label="Text size" type="range" min="14" max="21" value="${prefs.size || 16}"><label class="wide panel">Reduce motion<input type="checkbox" ${prefs.reduce ? "checked" : ""}></label>`
-      );
+      return appearancePage();
+    case "What’s new": {
+      const release = `<div class="about panel">
+        <div class="identity">${icon("zap")}<div><b>FMHY Vault 2.0</b><small>App highlights</small></div></div>
+        <p>Choose a theme, accent and motion speed. Long-press a resource to share it or organise it into collections. Search inside categories and see what changed after each sync.</p>
+        ${button("go:Appearance", icon("palette") + "Customise appearance", "wide active")}
+      </div>` + heading("Directory changes");
+      const changes = latestChanges();
+      if (!changes) return release + "<p>Sync again to compare your directory with the previous download.</p>" +
+        button("go:Sync & offline", "Sync & offline", "wide panel");
+      const urls = new Set(changes.examples);
+      const examples = uniqueByUrl(resources.filter(row => urls.has(row.url)));
+      return release + `<div class="about panel"><b>Latest sync</b>
+        <p>${h(localStorage.getItem(META_STORAGE_KEY))}</p>
+        <div class="stats"><div>${changes.added}<small>New</small></div><div>${changes.updated}<small>Updated</small></div><div>${changes.removed}<small>Removed</small></div></div></div>` +
+        (examples.length ? heading("New and updated highlights") + examples.map(card).join("") : "") +
+        "<p>Counts compare unique links with the previous sync. Removed links stay in your bookmarks.</p>";
+    }
     case "Sync & offline":
       return (
         `<p>${resources.length} resources · Last update ${h(localStorage.getItem(META_STORAGE_KEY) || "pending")}</p><p>The directory is available offline after sync. External sites need a connection.</p>` +
         button("sync", "Sync now", "wide active")
       );
     case "Privacy":
-      return "<p>Bookmarks and preferences stay on this device. Sync requests the directory from GitHub. Opening a link connects to that website.</p>";
+      return `<label class="wide panel"><span>Recently visited<small>Show the last 30 resources you open on this device. Turning this off clears the list.</small></span><input id="remember" type="checkbox" ${prefs.remember ? "checked" : ""}></label>
+        ${button("clearRecent", "Clear visit history", "wide panel")}
+        <p>Bookmarks and preferences stay on this device. History is excluded from backups. Sync requests the directory from GitHub. Opening a link connects to that website. Online icons share site domains with DuckDuckGo.</p>`;
     case "Backup & restore":
       return (
         "<p>Export bookmarks, pins and collections. Import merges a Vault or Essentials backup with your library.</p>" +
@@ -292,9 +300,33 @@ function settingsPage(page) {
         button("import", "Import JSON", "wide panel")
       );
     case "About FMHY Vault":
-      return '<p>Unofficial Android companion for <a href="https://fmhy.net" target="_blank">FMHY</a>.</p><a href="lucide-license.txt">Lucide icon license</a>';
+      return `<div class="about panel">
+        <div class="identity">${icon("zap")}<div><b>FMHY Vault 2.0.0</b><small>Unofficial Android companion</small></div></div>
+        <p>Browse Free Media Heck Yeah (FMHY), a community directory of online resources. Vault is an independent app and is not affiliated with FMHY.</p>
+        <div class="stats"><div>${resources.length.toLocaleString()}<small>Resources</small></div><div>${Object.keys(categories).length}<small>Categories</small></div><div>${library.items.length}<small>Saved</small></div></div>
+      </div>
+      ${heading("Your directory")}
+      <p>Sync downloads the directory from GitHub for offline browsing. Opening websites requires a connection. Long-press a resource to save it, share it or add it to a collection.</p>
+      ${button("go:Sync & offline", icon("refresh-cw") + "<span>Sync & offline<small>Last sync · " + h(localStorage.getItem(META_STORAGE_KEY) || "Pending") + "</small></span>" + icon("chevron-right"), "panel wide")}
+      ${heading("Project & credits")}
+      ${[
+        ["FMHY directory", "https://fmhy.net", "globe"],
+        ["Vault on GitHub", "https://github.com/jarell444/fmhy-vault", "code-xml"],
+        ["Lucide icon license", "lucide-license.txt", "book-open"],
+        ["Simple Icons license", "brands/LICENSE.md", "book-open"],
+      ].map(([name, url, glyph]) =>
+        `<a class="wide panel" href="${url}" ${url.startsWith("https") ? 'target="_blank" rel="noopener noreferrer"' : ""}>${icon(glyph)}<span>${name}</span>${icon(url.startsWith("https") ? "external-link" : "chevron-right")}</a>`
+      ).join("")}`;
     case "Base64 utility":
-      return `<textarea id="raw" aria-label="Input" placeholder="Paste text or Base64">${h(view.token)}</textarea>${button("paste", "Paste")}${button("decodeText", "Decode")}${button("encode", "Encode")}<textarea id="output" readonly aria-label="Output"></textarea>${button("copyOutput", "Copy result")}`;
+      return `<div class="utility">
+        <div class="field-head"><label for="raw">Input</label>${button("paste", icon("clipboard") + "Paste", "panel")}</div>
+        <textarea id="raw" placeholder="Paste text or Base64" spellcheck="false">${h(view.token)}</textarea>
+        <div class="convert-actions">${button("decodeText", icon("code-xml") + "Decode", "active")}${button("encode", icon("code-xml") + "Encode", "panel")}</div>
+        <label for="output">Output</label>
+        <textarea id="output" readonly placeholder="Your result will appear here"></textarea>
+        ${button("copyOutput", icon("copy") + "Copy result", "wide panel")}
+        <p>Conversion happens on this device. Base64 does not encrypt your text.</p>
+      </div>`;
   }
 }
 
@@ -302,6 +334,7 @@ function render() {
   const page = view.page;
   const tab = tabs[page]
     ? page
+    : page === "Recently visited" ? "Home"
     : page === "Collection"
       ? "Saved"
       : settings[page]
@@ -340,6 +373,7 @@ function render() {
       results() +
       "</section>";
   main.innerHTML = header + status + body;
+  if (syncing) main.querySelector('[data-action="sync"]')?.setAttribute("aria-busy", "true");
   if (view.token) convert(false);
 }
 function convert(encode) {
@@ -363,9 +397,10 @@ function menu(item) {
   const row = library.items.find((i) => i.url === item.url);
   modal.innerHTML =
     button("close", icon("x"), "close", "Close") +
-    "<h2>" +
-    h(item.title) +
-    "</h2>" +
+    '<h2 id="menu-title">' + h(cleanTitle(item.title)) + "</h2>" +
+    "<small>" + h(extractDomain(item.url)) + "</small>" +
+    `<a class="wide" href="${h(item.url)}" target="_blank" rel="noopener noreferrer">${icon("external-link")}Open website</a>` +
+    (nativeShare || navigator.share ? button("share", icon("share") + "Share", "wide") : "") +
     button("copy", icon("copy") + "Copy link", "wide") +
     button(
       "pin",
@@ -373,8 +408,8 @@ function menu(item) {
       "wide",
     ) +
     (row
-      ? button("remove", "Remove bookmark", "wide")
-      : button("add", "Save bookmark", "wide")) +
+      ? button("remove", icon("bookmark") + "Remove bookmark", "wide")
+      : button("add", icon("bookmark") + "Save bookmark", "wide")) +
     heading("Collections") +
     library.groups
       .map((g, j) =>
@@ -385,10 +420,21 @@ function menu(item) {
         ),
       )
       .join("") +
-    button("create", "+ New collection", "wide active");
+    button("create", icon("plus") + "New collection", "wide active");
   modal.showModal();
+  modal.scrollTop = 0;
 }
 document.onclick = async (e) => {
+  const resource = e.target.closest(".row > a, .rail a, dialog > a");
+  if (resource) {
+    if (modal.open && !modal.contains(resource)) {
+      e.preventDefault();
+      return;
+    }
+    if (prefs.remember) recordVisit(resource.getAttribute("href"));
+    if (modal.open) modal.close();
+    return;
+  }
   const btn = e.target.closest("[data-action]");
   if (!btn) return;
   const [action, value] = btn.dataset.action.split(":");
@@ -396,6 +442,7 @@ document.onclick = async (e) => {
   const saved = library.items.find((i) => i.url === (item || selected)?.url);
   const group = library.groups[value];
   modal.close();
+  if (["go", "save", "pin", "toggle", "filter", "theme", "accent", "motion", "header"].includes(action)) tick();
   switch (action) {
     case "go":
       if (value === view.page) {
@@ -415,6 +462,30 @@ document.onclick = async (e) => {
     case "menu":
       return menu(item);
     case "close":
+      return;
+    case "clearRecent":
+      localStorage.removeItem(historyKey);
+      return showToast("Visit history cleared");
+    case "sort":
+      modal.innerHTML = button("close", icon("x"), "close", "Close") +
+        '<h2 id="menu-title">Sort resources</h2>' +
+        ["Default", "A–Z", "Z–A"].map(order =>
+          button("order:" + order, (order === "Default" ? "Default order" : order) +
+            (order === (view.order || "Default") ? icon("check") : ""), "wide panel")
+        ).join("");
+      return modal.showModal();
+    case "order":
+      view.order = value;
+      view.limit = 40;
+      return render();
+    case "share":
+      try {
+        const data = { title: selected.title, url: selected.url };
+        if (nativeShare) await nativeShare.share(data);
+        else await navigator.share(data);
+      } catch (error) {
+        if (error.name !== "AbortError") showToast("Unable to share link");
+      }
       return;
     case "copy":
       return copyUrlToClipboard(selected.url, selected.title);
@@ -466,6 +537,21 @@ document.onclick = async (e) => {
       view.filter = value;
       view.limit = 40;
       return render();
+    case "subcategories":
+      return openSubcategories();
+    case "resetStyle":
+      prefs = { remember: prefs.remember };
+      apply();
+      return render();
+    case "motion":
+      prefs.reduce = value === "Off";
+      prefs.speed = prefs.reduce ? "Smooth" : value;
+      apply();
+      render();
+      return enterPage();
+    case "accent":
+    case "header":
+    case "icons":
     case "theme":
     case "density":
       prefs[action] = value;
@@ -496,6 +582,12 @@ document.onclick = async (e) => {
       return;
   }
   persist();
+  if (action === "save" && !motionOff()) {
+    main.querySelector(`[data-action="save:${value}"].filled svg`)?.animate(
+      [{ transform: "scale(.7)" }, { transform: "scale(1.2)" }, { transform: "none" }],
+      prefs.speed === "Quick" ? 140 : 270,
+    );
+  }
 };
 main.oninput = ({ target }) => {
   if (target.id === "query") {
@@ -503,18 +595,20 @@ main.oninput = ({ target }) => {
     view.limit = 40;
     $("section").innerHTML = results();
   }
-  if (target.tagName === "SELECT") {
-    view.sub = target.value;
-    view.limit = 40;
-    render();
-  }
   if (target.type === "range") {
     prefs.size = target.value;
+    $("output").textContent = target.value + " px";
     apply();
   }
-  if (target.type === "checkbox") {
-    prefs.reduce = target.checked;
+  if (target.id === "remember") {
+    prefs.remember = target.checked;
+    if (!prefs.remember) localStorage.removeItem(historyKey);
+    return apply();
+  }
+  if (target.id === "haptics") {
+    prefs.haptics = target.checked;
     apply();
+    tick();
   }
   if (target.id === "raw") {
     try {
@@ -534,3 +628,151 @@ loadDatasetFromCache()
     else sync();
   })
   .catch(() => sync());
+
+// Capacitor App routes hardware Back through WebView history, including
+// the temporary subcategory entry. Keep resource menus on the same page.
+const nativeShare = window.Capacitor?.Plugins?.Share;
+const nativeApp = window.Capacitor?.Plugins?.App;
+if (window.Capacitor?.getPlatform() === "android" && nativeApp) {
+  nativeApp.addListener("backButton", ({ canGoBack }) => {
+    if (modal.open) modal.close();
+    else if (sheet.open || canGoBack) history.back();
+    else nativeApp.minimizeApp();
+  });
+}
+
+const sheet = $("#subcategories");
+const options = sheet.querySelector(".options");
+const subSearch = sheet.querySelector("input");
+sheet.querySelector(".close").innerHTML = icon("x");
+subSearch.insertAdjacentHTML("beforebegin", icon("search"));
+let subRows = [];
+
+function openSubcategories(restored = false) {
+  const counts = new Map([["", 0]]);
+  for (const item of resources) {
+    if (item.categoryId !== view.page) continue;
+    counts.set("", counts.get("") + 1);
+    if (item.subcategory)
+      counts.set(item.subcategory, (counts.get(item.subcategory) || 0) + 1);
+  }
+  subRows = Array.from(counts);
+  sheet.querySelector("small").textContent = categories[view.page][0];
+  subSearch.value = "";
+  renderOptions();
+  // Give Android WebView Back a same-page entry to dismiss.
+  if (!restored) {
+    history.replaceState({ ...view, y: scrollY }, "");
+    history.pushState({ ...view, sheet: true }, "");
+  }
+  sheet.showModal();
+  options.querySelector(".active")?.scrollIntoView({ block: "nearest" });
+}
+
+function renderOptions() {
+  const query = subSearch.value.toLowerCase().trim();
+  options.innerHTML = subRows.map(([name, count], index) => {
+    const label = name || "All subcategories";
+    if (!label.toLowerCase().includes(query)) return "";
+    const active = name === view.sub;
+    return `<button class="wide ${active ? "active" : ""}" aria-pressed="${active}" data-index="${index}">
+      ${icon(index ? categories[view.page][1] : "layout-grid")}
+      <span>${h(label)}</span><small>${count}</small>${active ? icon("check") : ""}
+    </button>`;
+  }).join("") || '<p role="status">No matching subcategories</p>';
+  options.scrollTop = 0;
+}
+subSearch.oninput = renderOptions;
+sheet.oncancel = e => {
+  e.preventDefault();
+  history.back();
+};
+sheet.onclick = e => {
+  const choice = e.target.closest("[data-index]");
+  if (choice) {
+    tick();
+    view.sub = subRows[choice.dataset.index][0];
+    view.limit = 40;
+  } else if (!e.target.closest(".close")) {
+    const rect = sheet.getBoundingClientRect();
+    if (e.target !== sheet || (e.clientY >= rect.top &&
+        e.clientX >= rect.left && e.clientX <= rect.right)) return;
+  }
+  history.back();
+};
+const sheetHead = sheet.querySelector(".sheet-head");
+let dragStart;
+sheetHead.onpointerdown = e => {
+  if (e.target.closest("button")) return;
+  dragStart = e.clientY;
+  sheetHead.setPointerCapture(e.pointerId);
+};
+sheetHead.onpointerup = e => {
+  if (dragStart != null && e.clientY - dragStart > 55) history.back();
+  dragStart = null;
+};
+sheetHead.onpointercancel = () => { dragStart = null; };
+
+const historyKey = "fmhy_recent_urls";
+function visitUrls() {
+  if (!prefs.remember) return [];
+  try {
+    const urls = JSON.parse(localStorage.getItem(historyKey));
+    return Array.isArray(urls) ? urls : [];
+  } catch {
+    return [];
+  }
+}
+function recentItems() {
+  const urls = visitUrls();
+  if (!urls.length) return [];
+  const directory = new Map([...library.items, ...resources].map(i => [i.url, i]));
+  return urls.map(url => directory.get(url)).filter(Boolean);
+}
+function recordVisit(url) {
+  const urls = [url, ...visitUrls().filter(previous => previous !== url)];
+  try {
+    localStorage.setItem(historyKey, JSON.stringify(urls.slice(0, 30)));
+  } catch {
+    showToast("Visit history could not be saved");
+  }
+}
+
+// Keep normal taps and vertical scrolling on the card's primary link.
+let holdTimer, press;
+function cancelHold() {
+  clearTimeout(holdTimer);
+  press = null;
+}
+function showCardMenu(link) {
+  cancelHold();
+  const action = link.closest(".row").querySelector('[data-action^="menu:"]');
+  const item = visible[action.dataset.action.split(":")[1]];
+  if (item && !modal.open) menu(item);
+}
+main.addEventListener("pointerdown", e => {
+  cancelHold();
+  const link = e.target.closest(".row > a");
+  if (!link || !e.isPrimary || e.button !== 0) return;
+  press = { x: e.clientX, y: e.clientY };
+  holdTimer = setTimeout(() => {
+    if (link.isConnected) showCardMenu(link);
+  }, 500);
+});
+main.addEventListener("pointermove", e => {
+  if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancelHold();
+});
+for (const event of ["pointerup", "pointercancel", "scroll", "blur"])
+  window.addEventListener(event, cancelHold);
+main.addEventListener("contextmenu", e => {
+  const link = e.target.closest(".row > a");
+  if (!link || e.pointerType === "mouse") return;
+  e.preventDefault();
+  showCardMenu(link);
+});
+modal.addEventListener("click", e => {
+  if (e.target !== modal) return;
+  const rect = modal.getBoundingClientRect();
+  if (e.clientY < rect.top || e.clientX < rect.left || e.clientX > rect.right)
+    modal.close();
+});
