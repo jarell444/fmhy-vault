@@ -1,1096 +1,536 @@
-// ============================================================================
-// FMHY Vault — Pure Vanilla JS Engine (v3: Base64 Decoder Modal + Inline Chips)
-// ============================================================================
-
-const DB_NAME = 'fmhy_vault_db';
-const DB_VERSION = 2;
-const STORE_NAME = 'resources_cache_v2';
-const PINS_STORAGE_KEY = 'fmhy_pinned_essentials_v1';
-const META_STORAGE_KEY = 'fmhy_last_sync_meta_v2';
-
-// Official fmhy/edit GitHub raw endpoints (with automatic fallback slugs)
-const FMHY_SOURCES = [
-  {
-    id: 'privacy',
-    label: '🛡️ Adblock & Privacy',
-    urls: [
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/privacy.md',
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/adblockvpnguide.md'
-    ]
-  },
-  {
-    id: 'mobile',
-    label: '📱 Android / Mobile',
-    urls: [
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/mobile.md',
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/android-iosguide.md'
-    ]
-  },
-  {
-    id: 'video',
-    label: '📺 Video & Streams',
-    urls: [
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/video.md',
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/videopiracyguide.md'
-    ]
-  },
-  {
-    id: 'gaming',
-    label: '🎮 Gaming & Emulation',
-    urls: [
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/gaming.md',
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/gamingpiracyguide.md'
-    ]
-  },
-  {
-    id: 'audio',
-    label: '🎵 Audio & Music',
-    urls: [
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/audio.md',
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/audiopiracyguide.md'
-    ]
-  },
-  {
-    id: 'reading',
-    label: '📗 Reading & Books',
-    urls: [
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/reading.md',
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/readingpiracyguide.md'
-    ]
-  },
-  {
-    id: 'downloading',
-    label: '💾 Downloading',
-    urls: [
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/downloading.md',
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/downloadpiracyguide.md'
-    ]
-  },
-  {
-    id: 'torrenting',
-    label: '🌀 Torrenting',
-    urls: [
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/torrenting.md',
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/torrentpiracyguide.md'
-    ]
-  },
-  {
-    id: 'ai',
-    label: '🤖 AI & Tools',
-    urls: [
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/ai.md',
-      'https://raw.githubusercontent.com/fmhy/edit/main/docs/system-tools.md'
-    ]
-  }
-];
-
-// Application State
-const state = {
-  allItems: [],
-  filteredItems: [],
-  pinnedMap: {},
-  activeCategory: 'all',
-  activeSubcategory: 'all',
-  starredOnly: true,
-  searchQuery: '',
-  renderLimit: 60,
-  isSyncing: false
+const $ = (s) => document.querySelector(s),
+  h = escapeHtml;
+const main = $("main"),
+  modal = $("dialog");
+const tabs = {
+  Home: "house",
+  Browse: "layout-grid",
+  Saved: "bookmark",
+  Settings: "settings",
 };
-
-// DOM Elements
-const els = {
-  syncBtn: document.getElementById('sync-btn'),
-  syncIcon: document.getElementById('sync-icon'),
-  syncStatus: document.getElementById('sync-status'),
-  b64OpenBtn: document.getElementById('b64-open-btn'),
-  b64Modal: document.getElementById('b64-modal'),
-  b64CloseBtn: document.getElementById('b64-close-btn'),
-  b64Input: document.getElementById('b64-input'),
-  b64Output: document.getElementById('b64-output'),
-  b64PasteBtn: document.getElementById('b64-paste-btn'),
-  b64ClearBtn: document.getElementById('b64-clear-btn'),
-  b64DecodeBtn: document.getElementById('b64-decode-btn'),
-  b64EncodeBtn: document.getElementById('b64-encode-btn'),
-  b64CopyBtn: document.getElementById('b64-copy-btn'),
-  b64LinksWrap: document.getElementById('b64-links-wrap'),
-  b64LinksList: document.getElementById('b64-links-list'),
-  essentialsList: document.getElementById('essentials-list'),
-  pinnedCount: document.getElementById('pinned-count'),
-  exportPinsBtn: document.getElementById('export-pins-btn'),
-  importPinsBtn: document.getElementById('import-pins-btn'),
-  importFileInput: document.getElementById('import-file-input'),
-  resourcesList: document.getElementById('resources-list'),
-  resultsTitle: document.getElementById('results-title'),
-  clearSubcatBtn: document.getElementById('clear-subcat-btn'),
-  activeSubcatLabel: document.getElementById('active-subcat-label'),
-  resultsCount: document.getElementById('results-count'),
-  loadingBox: document.getElementById('loading-box'),
-  loadingText: document.getElementById('loading-text'),
-  loadMoreWrap: document.getElementById('load-more-wrap'),
-  loadMoreBtn: document.getElementById('load-more-btn'),
-  subcategoryPills: document.getElementById('subcategory-pills'),
-  categoryPills: document.getElementById('category-pills'),
-  searchInput: document.getElementById('search-input'),
-  clearSearchBtn: document.getElementById('clear-search-btn'),
-  starredToggle: document.getElementById('starred-toggle'),
-  toast: document.getElementById('toast')
+const categories = {
+  video: ["Video", "play", "#4bdcff"],
+  audio: ["Music", "music", "#ef85ff"],
+  gaming: ["Gaming", "gamepad-2", "#56f7a2"],
+  reading: ["Reading", "book-open", "#bc91ff"],
+  mobile: ["Mobile", "smartphone", "#b7eb65"],
+  privacy: ["Privacy", "shield", "#ff81b8"],
+  downloading: ["Downloads", "download", "#ffcd67"],
+  torrenting: ["Torrents", "orbit", "#70cbff"],
+  ai: ["AI & Tools", "sparkles", "#ff9973"],
 };
-
-// ============================================================================
-// 1. IndexedDB Storage Wrapper
-// ============================================================================
-
-function openDatabase() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = (e) => {
-      const db = e.target.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME);
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+const settings = {
+  Appearance: "palette",
+  "Home shortcuts": "layout-grid",
+  "Sync & offline": "cloud",
+  "Backup & restore": "database",
+  Privacy: "lock",
+  "Base64 utility": "code-xml",
+  "About FMHY Vault": "info",
+};
+let prefs = JSON.parse(localStorage.getItem("appearance") || "{}");
+function apply() {
+  document.body.className = [
+    prefs.theme || "Vault",
+    prefs.density || "",
+    prefs.reduce ? "reduce" : "",
+  ].join(" ");
+  document.documentElement.style.fontSize = (prefs.size || 16) + "px";
+  localStorage.setItem("appearance", JSON.stringify(prefs));
 }
-
-async function saveDatasetToCache(items) {
-  try {
-    const db = await openDatabase();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(items, 'all_resources');
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch (err) {
-    console.warn('IndexedDB fallback to localStorage:', err);
-    localStorage.setItem('fmhy_fallback_cache_v2', JSON.stringify(items.slice(0, 1500)));
-  }
+apply();
+let timer;
+function showToast(text) {
+  clearTimeout(timer);
+  $("#toast").textContent = text;
+  timer = setTimeout(() => ($("#toast").textContent = ""), 3000);
 }
-
-async function loadDatasetFromCache() {
-  try {
-    const db = await openDatabase();
-    return new Promise((resolve) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get('all_resources');
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => resolve(null);
-    });
-  } catch (err) {
-    const raw = localStorage.getItem('fmhy_fallback_cache_v2');
-    return raw ? JSON.parse(raw) : null;
-  }
+function icon(name) {
+  return `<svg aria-hidden="true" viewBox="0 0 24 24">${paths[name]}</svg>`;
 }
-
-// ============================================================================
-// 2. Base64 Decoder / Encoder Engine & Auto-Detection
-// ============================================================================
-
-function decodeSingleB64Token(token) {
-  let clean = token.trim().replace(/-/g, '+').replace(/_/g, '/');
-  while (clean.length % 4 !== 0) {
-    clean += '=';
-  }
-  const binary = atob(clean);
-  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+function button(action, label, cls = "", title = "") {
+  return `<button data-action="${h(action)}" class="${cls}" ${title ? 'aria-label="' + h(title) + '"' : ""}>${label}</button>`;
 }
-
-function decodeBase64Input(rawInput) {
-  const trimmed = (rawInput || '').trim();
-  if (!trimmed) return '';
-
-  // Support multi-line or space-separated Base64 strings
-  const lines = trimmed.split(/\r?\n/);
-  const decodedLines = lines.map((line) => {
-    const part = line.trim();
-    if (!part) return '';
-    try {
-      return decodeSingleB64Token(part);
-    } catch (e) {
-      return `[Invalid Base64]: ${part}`;
-    }
-  });
-  return decodedLines.join('\n');
+const go = (page, label = page) => button("go:" + page, h(label));
+function heading(label, page) {
+  return `<h2>${label}${page ? go(page, "See all") : ""}</h2>`;
 }
-
-function encodeBase64Input(rawInput) {
-  const text = rawInput || '';
-  if (!text) return '';
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  bytes.forEach((b) => {
-    binary += String.fromCharCode(b);
-  });
-  return btoa(binary);
+function chips(key, values, current) {
+  return `<div class="chips">${values.map((v) => button(key + ":" + v, h(v), current === v ? "active" : "")).join("")}</div>`;
 }
-
-// Detect potential Base64 strings inside a card description (e.g. aHR0cHM6Ly9...)
-function findBase64InText(text) {
-  if (!text) return null;
-  const tokens = text.split(/[\s,;|()[\]"'`]+/);
-  for (const tok of tokens) {
-    if (
-      tok.length >= 16 &&
-      /^[A-Za-z0-9+/_-]+={0,2}$/.test(tok) &&
-      !/^https?:\/\//i.test(tok)
-    ) {
-      try {
-        const decoded = decodeSingleB64Token(tok);
-        // Verify it decodes to printable ASCII / UTF-8 text (especially URLs)
-        if (decoded && /^[\x20-\x7E\r\n\t]+$/.test(decoded) && (decoded.includes('http') || decoded.includes('.') || decoded.includes('/'))) {
-          return tok;
-        }
-      } catch (e) {
-        // Ignore non-Base64 words
-      }
-    }
-  }
-  return null;
+function link(item, body) {
+  return `<a href="${h(item.url)}" target="_blank" rel="noopener noreferrer">${body}</a>`;
 }
-
-function updateB64ModalOutput(mode = 'decode') {
-  const raw = els.b64Input.value;
-  if (!raw.trim()) {
-    els.b64Output.value = '';
-    els.b64LinksWrap.classList.add('hidden');
-    els.b64LinksList.innerHTML = '';
-    return;
-  }
-
-  const result = mode === 'encode' ? encodeBase64Input(raw) : decodeBase64Input(raw);
-  els.b64Output.value = result;
-
-  // Extract any http/https links from the decoded output so the user can tap them directly
-  const urlMatches = result.match(/https?:\/\/[^\s"'<>)+]+/gi) || [];
-  if (urlMatches.length > 0 && mode === 'decode') {
-    els.b64LinksWrap.classList.remove('hidden');
-    els.b64LinksList.innerHTML = '';
-    const uniqueUrls = [...new Set(urlMatches)];
-    uniqueUrls.forEach((u) => {
-      const a = document.createElement('a');
-      a.className = 'b64-detected-link';
-      a.href = u;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.innerHTML = `<span>${escapeHtml(u)}</span> <span>↗</span>`;
-      els.b64LinksList.appendChild(a);
-    });
-  } else {
-    els.b64LinksWrap.classList.add('hidden');
-    els.b64LinksList.innerHTML = '';
-  }
+function tiles(home) {
+  return `<div class="tiles ${home ? "short" : ""}">${Object.entries(categories)
+    .slice(0, home ? 6 : 9)
+    .map(([id, [name, symbol, color]]) => {
+      const count = resources.filter((i) => i.categoryId === id).length;
+      return `<button class="tile panel" style="--tint:${color}" data-action="go:${id}">${icon(symbol)}<span>${name}${home ? "" : "<small>" + count + " resources</small>"}</span></button>`;
+    })
+    .join("")}</div>`;
 }
-
-function openB64Modal(prefillString = '') {
-  els.b64Modal.classList.remove('hidden');
-  if (prefillString) {
-    els.b64Input.value = prefillString;
-    updateB64ModalOutput('decode');
-  }
+const mark = (item) =>
+  `<b class="mark" style="--tint:${categories[item.categoryId]?.[2] || "#55dfe8"}">${h(item.title.slice(0, 1).toUpperCase())}</b>`;
+let visible = [];
+function card(item) {
+  const index = visible.push(item) - 1;
+  const saved = library.items.find((i) => i.url === item.url);
+  const token = findBase64InText(String(item.desc || ""));
+  return `<article class="panel"><div class="row">
+ ${link(item, mark(item) + `<span>${h(item.title)}${item.starred ? '<strong aria-label="Recommended">★</strong>' : ""}<small>${h(item.desc || extractDomain(item.url))}</small></span>`)}
+ ${button("save:" + index, icon("bookmark"), saved ? "filled" : "", saved ? "Manage bookmark" : "Save " + item.title)}
+ ${button("menu:" + index, icon("ellipsis"), "", "More for " + item.title)}</div>
+ ${item.mirrors?.length ? `<details><summary>${item.mirrors.length} more link${item.mirrors.length === 1 ? "" : "s"}</summary>${item.mirrors.map((m) => link(m, h(m.label || extractDomain(m.url)) + icon("external-link"))).join("")}</details>` : ""}
+ ${token ? button("decode:" + index, "Decode Base64") : ""}</article>`;
 }
-
-function closeB64Modal() {
-  els.b64Modal.classList.add('hidden');
+const fresh = (page) => ({
+  page,
+  q: "",
+  filter: page === "Recommended" ? "Recommended" : "All",
+  sub: "",
+  limit: 40,
+  y: 0,
+});
+let view = history.state || fresh("Home");
+function navigate(page, extra = {}) {
+  history.replaceState({ ...view, token: undefined, y: scrollY }, "");
+  view = { ...fresh(page), ...extra };
+  history.pushState({ ...view, token: undefined }, "");
+  render();
+  scrollTo(0, 0);
+  if (page === "Search") $("#query").focus();
+  if (!prefs.reduce && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+    main.animate(
+      [
+        { opacity: 0.65, transform: "translateY(5px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      160,
+    );
 }
-
-// ============================================================================
-// 3. Live FMHY Markdown Parser
-// ============================================================================
-
-function extractDomain(url) {
-  try {
-    return new URL(url).hostname.replace(/^www\./i, '');
-  } catch (e) {
-    return '';
-  }
+onpopstate = (e) => {
+  modal.close();
+  view = e.state || fresh("Home");
+  render();
+  scrollTo(0, view.y);
+};
+history.scrollRestoration = "manual";
+function search(home = false) {
+  const text = home
+    ? "Search " +
+      (resources.length ? resources.length.toLocaleString() + " " : "") +
+      "resources"
+    : view.page === "Saved"
+      ? "Search saved"
+      : "Search all resources";
+  return home || view.page === "Browse"
+    ? button("go:Search", icon("search") + text, "search")
+    : `<label class="search">${icon("search")}<input type="search" id="query" aria-label="${text}" placeholder="${text}" value="${h(view.q)}"></label>`;
 }
-
-function formatMirrorLabel(rawLabel, url, index) {
-  const cleaned = (rawLabel || '').replace(/[*_~`]/g, '').trim();
-  const domain = extractDomain(url);
-
-  if (!cleaned || /^\d+$/.test(cleaned)) {
-    const num = cleaned || index + 2;
-    return domain ? `Mirror ${num} (${domain})` : `Mirror ${num}`;
-  }
-  return cleaned;
-}
-
-function cleanDescriptionText(rawLine) {
-  let desc = rawLine
-    .replace(/^[-*+▷]\s+/, '')
-    .replace(/⭐|🌟|:star:|\{\.star\}/g, '')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '')
-    .replace(/[*_`~]/g, '')
-    .replace(/\([\s,;/|:-]*\)/g, '')
-    .replace(/\[[\s,;/|:-]*\]/g, '')
-    .replace(/(\s*[,/|•–—-]\s*){2,}/g, ' - ')
-    .replace(/^[\s,;/|•–—:-]+/, '')
-    .replace(/[\s,;/|•–—:-]+$/, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  return desc;
-}
-
-function parseFMHYMarkdown(markdownText, categoryId, categoryLabel) {
-  const lines = markdownText.split(/\r?\n/);
-  const items = [];
-  let currentSubcategory = 'General';
-
-  const headingRegex = /^(#{1,4})\s+(.+)$/;
-  const linkRegex = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
-
-  for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i].trim();
-    if (!rawLine) continue;
-
-    const headingMatch = rawLine.match(headingRegex);
-    if (headingMatch) {
-      const cleanHeading = headingMatch[2]
-        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-        .replace(/[*_`~]/g, '')
-        .replace(/\{#[^}]+\}/g, '')
-        .replace(/^[►▶▷]\s*/, '')
-        .trim();
-      if (cleanHeading) {
-        currentSubcategory = cleanHeading;
-      }
-      continue;
-    }
-
-    if (!/^[-*+]\s+/.test(rawLine) && !/^▷\s+/.test(rawLine)) continue;
-    if (!rawLine.includes('http')) continue;
-
-    const matches = [...rawLine.matchAll(linkRegex)];
-    if (matches.length === 0) continue;
-
-    const externalLinks = matches
-      .map((m) => ({
-        rawLabel: m[1].trim(),
-        url: m[2].trim()
-      }))
-      .filter((l) => /^https?:\/\//i.test(l.url));
-
-    if (externalLinks.length === 0) continue;
-
-    const isStarred =
-      rawLine.includes('⭐') ||
-      rawLine.includes('🌟') ||
-      rawLine.includes(':star:') ||
-      rawLine.includes('{.star}') ||
-      /^[-*+]\s+(?:⭐\s*)?\*\*\[/.test(rawLine);
-
-    const primary = externalLinks[0];
-    const primaryTitle = primary.rawLabel.replace(/[*_~`]/g, '').trim() || extractDomain(primary.url);
-
-    const mirrors = externalLinks.slice(1).map((m, idx) => ({
-      label: formatMirrorLabel(m.rawLabel, m.url, idx),
-      url: m.url
-    }));
-
-    let desc = cleanDescriptionText(rawLine);
-    if (!desc) {
-      desc = `${currentSubcategory} resource`;
-    }
-
-    items.push({
-      id: `${categoryId}_${primary.url}`,
-      title: primaryTitle,
-      url: primary.url,
-      mirrors: mirrors,
-      desc: desc,
-      starred: isStarred,
-      categoryId: categoryId,
-      categoryLabel: categoryLabel,
-      subcategory: currentSubcategory
-    });
-  }
-
-  return items;
-}
-
-// ============================================================================
-// 4. GitHub Fetcher
-// ============================================================================
-
-async function fetchCategorySource(source) {
-  for (const url of source.urls) {
-    try {
-      const response = await fetch(url, { cache: 'no-store' });
-      if (response.ok) {
-        const md = await response.text();
-        return parseFMHYMarkdown(md, source.id, source.label);
-      }
-    } catch (err) {
-      console.warn(`Failed fetching ${url}:`, err);
-    }
-  }
-  return [];
-}
-
-async function syncAllFromGitHub() {
-  if (state.isSyncing) return;
-  state.isSyncing = true;
-  els.syncIcon.classList.add('spinning');
-  els.loadingBox.classList.remove('hidden');
-
-  const collected = [];
-  let completed = 0;
-
-  try {
-    for (const source of FMHY_SOURCES) {
-      els.loadingText.textContent = `Syncing ${source.label} (${completed + 1}/${FMHY_SOURCES.length})...`;
-      const parsed = await fetchCategorySource(source);
-      collected.push(...parsed);
-      completed++;
-    }
-
-    if (collected.length > 0) {
-      const seen = new Set();
-      const deduped = collected.filter((item) => {
-        const key = `${item.categoryId}::${item.url}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-
-      state.allItems = deduped;
-      await saveDatasetToCache(deduped);
-
-      const nowStr = new Date().toLocaleString([], {
-        day: '2-digit',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit'
-      });
-      localStorage.setItem(META_STORAGE_KEY, nowStr);
-      els.syncStatus.textContent = `Synced: ${nowStr} (${deduped.length.toLocaleString()} links)`;
-      showToast(`Synced ${deduped.length.toLocaleString()} resources!`);
-    } else {
-      showToast('Sync failed. Check connection.');
-    }
-  } catch (err) {
-    console.error('Sync error:', err);
-    showToast('Error syncing from GitHub');
-  } finally {
-    state.isSyncing = false;
-    els.syncIcon.classList.remove('spinning');
-    els.loadingBox.classList.add('hidden');
-    renderSubcategoryPills();
-    applyFiltersAndRender(true);
-  }
-}
-
-// ============================================================================
-// 5. Clipboard Copy Helper & Pinned Essentials Management
-// ============================================================================
-
-async function copyUrlToClipboard(url, labelText, btnEl) {
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(url);
-    } else {
-      const ta = document.createElement('textarea');
-      ta.value = url;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-    }
-    if (btnEl) {
-      const prev = btnEl.textContent;
-      btnEl.textContent = '✓';
-      btnEl.classList.add('copied');
-      setTimeout(() => {
-        btnEl.textContent = prev;
-        btnEl.classList.remove('copied');
-      }, 1200);
-    }
-    showToast(`Copied "${labelText}"`);
-  } catch (err) {
-    showToast('Failed to copy to clipboard');
-  }
-}
-
-function loadPins() {
-  try {
-    const raw = localStorage.getItem(PINS_STORAGE_KEY);
-    state.pinnedMap = raw ? JSON.parse(raw) : {};
-  } catch (e) {
-    state.pinnedMap = {};
-  }
-}
-
-function savePins() {
-  localStorage.setItem(PINS_STORAGE_KEY, JSON.stringify(state.pinnedMap));
-}
-
-function togglePinItem(item) {
-  if (state.pinnedMap[item.url]) {
-    delete state.pinnedMap[item.url];
-    showToast(`Unpinned "${item.title}"`);
-  } else {
-    state.pinnedMap[item.url] = {
-      title: item.title,
-      url: item.url,
-      mirrors: item.mirrors || [],
-      desc: item.desc,
-      starred: item.starred,
-      categoryId: item.categoryId,
-      categoryLabel: item.categoryLabel,
-      subcategory: item.subcategory,
-      pinnedAt: Date.now()
-    };
-    showToast(`Pinned "${item.title}" to Essentials`);
-  }
-  savePins();
-  renderPinnedEssentials();
-  applyFiltersAndRender(false);
-}
-
-function exportPinsBackup() {
-  const pinsArray = Object.values(state.pinnedMap);
-  if (pinsArray.length === 0) {
-    showToast('No pinned items to export yet');
-    return;
-  }
-  const dataStr = JSON.stringify(state.pinnedMap, null, 2);
-  const blob = new Blob([dataStr], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `fmhy-essentials-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  showToast('Exported Essentials backup JSON');
-}
-
-function importPinsBackup(file) {
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    try {
-      const imported = JSON.parse(e.target.result);
-      if (typeof imported === 'object' && imported !== null) {
-        state.pinnedMap = { ...state.pinnedMap, ...imported };
-        savePins();
-        renderPinnedEssentials();
-        applyFiltersAndRender(false);
-        showToast(`Imported ${Object.keys(imported).length} pinned items!`);
-      }
-    } catch (err) {
-      showToast('Invalid backup JSON file');
-    }
-  };
-  reader.readAsText(file);
-}
-
-// ============================================================================
-// 6. Card Rendering (Compact Horizontal Essentials + Full Feed Cards)
-// ============================================================================
-
-function selectSubcategoryFilter(categoryId, subcategoryName) {
-  if (state.activeCategory === 'all' && categoryId) {
-    state.activeCategory = categoryId;
-  }
-  state.activeSubcategory =
-    state.activeSubcategory === subcategoryName ? 'all' : subcategoryName;
-
-  renderCategoryPills();
-  renderSubcategoryPills();
-  applyFiltersAndRender(true);
-}
-
-function createCompactEssentialCard(item) {
-  const card = document.createElement('article');
-  card.className = 'essential-compact-card';
-
-  const topRow = document.createElement('div');
-  topRow.className = 'card-top';
-
-  const titleGroup = document.createElement('div');
-  titleGroup.className = 'card-title-group';
-
-  const primaryLink = document.createElement('a');
-  primaryLink.className = 'card-primary-link';
-  primaryLink.href = item.url;
-  primaryLink.target = '_blank';
-  primaryLink.rel = 'noopener noreferrer';
-  primaryLink.innerHTML = `${item.starred ? '⭐ ' : ''}${escapeHtml(item.title)} <span class="external-arrow">↗</span>`;
-  titleGroup.appendChild(primaryLink);
-
-  const actionsDiv = document.createElement('div');
-  actionsDiv.className = 'card-actions';
-
-  const copyBtn = document.createElement('button');
-  copyBtn.className = 'action-icon-btn';
-  copyBtn.title = 'Copy URL';
-  copyBtn.textContent = '📋';
-  copyBtn.addEventListener('click', () => copyUrlToClipboard(item.url, item.title, copyBtn));
-
-  const pinBtn = document.createElement('button');
-  pinBtn.className = 'action-icon-btn pinned';
-  pinBtn.title = 'Unpin from Essentials';
-  pinBtn.textContent = '📌';
-  pinBtn.addEventListener('click', () => togglePinItem(item));
-
-  actionsDiv.appendChild(copyBtn);
-  actionsDiv.appendChild(pinBtn);
-
-  topRow.appendChild(titleGroup);
-  topRow.appendChild(actionsDiv);
-  card.appendChild(topRow);
-
-  if (item.desc) {
-    const descP = document.createElement('p');
-    descP.className = 'essential-compact-desc';
-    descP.textContent = item.desc;
-    card.appendChild(descP);
-  }
-
-  const metaRow = document.createElement('div');
-  metaRow.className = 'card-meta-tags';
-
-  const subcatBtn = document.createElement('button');
-  subcatBtn.className = 'tag-subcat';
-  subcatBtn.textContent = `▶ ${item.subcategory || 'General'}`;
-  subcatBtn.addEventListener('click', () =>
-    selectSubcategoryFilter(item.categoryId, item.subcategory)
+function results() {
+  visible = [];
+  const { page, q, filter, sub, limit, group } = view;
+  const query = q.trim().toLowerCase();
+  const saved =
+    page === "Saved" || page === "Collection" || page === "Home shortcuts";
+  let list = saved ? library.items : resources;
+  if (categories[page]) list = list.filter((i) => i.categoryId === page);
+  const subs = [...new Set(list.map((i) => i.subcategory).filter(Boolean))];
+  const urls = new Set(library.items.map((i) => i.url));
+  list = list.filter(
+    (i) =>
+      (group === undefined || i.groups.includes(group)) &&
+      (!sub || i.subcategory === sub) &&
+      (filter === "All" ||
+        (filter === "Saved" ? urls.has(i.url) : i.starred)) &&
+      (!query ||
+        [i.title, i.desc, i.url, i.categoryLabel, i.subcategory]
+          .join(" ")
+          .toLowerCase()
+          .includes(query)),
   );
-
-  metaRow.appendChild(subcatBtn);
-  card.appendChild(metaRow);
-
-  return card;
-}
-
-function createResourceCard(item) {
-  const isPinned = Boolean(state.pinnedMap[item.url]);
-  const card = document.createElement('article');
-  card.className = `resource-card${item.starred ? ' is-starred' : ''}${isPinned ? ' is-pinned' : ''}`;
-
-  const topRow = document.createElement('div');
-  topRow.className = 'card-top';
-
-  const titleGroup = document.createElement('div');
-  titleGroup.className = 'card-title-group';
-
-  if (item.starred) {
-    const starSpan = document.createElement('span');
-    starSpan.className = 'star-badge';
-    starSpan.textContent = '⭐';
-    titleGroup.appendChild(starSpan);
+  if (query)
+    list.sort(
+      (a, b) =>
+        Number(b.title.toLowerCase().includes(query)) -
+        Number(a.title.toLowerCase().includes(query)),
+    );
+  if (view.folders) {
+    return (
+      button("new", icon("plus") + " New collection", "wide active") +
+      library.groups
+        .map((g, j) =>
+          g.toLowerCase().includes(query)
+            ? button(
+                "folder:" + j,
+                icon("folder") +
+                  `<span>${h(g)}<small>${library.items.filter((i) => i.groups.includes(g)).length} items</small></span>` +
+                  icon("chevron-right"),
+                "wide panel folder",
+              )
+            : "",
+        )
+        .join("")
+    );
   }
-
-  const primaryLink = document.createElement('a');
-  primaryLink.className = 'card-primary-link';
-  primaryLink.href = item.url;
-  primaryLink.target = '_blank';
-  primaryLink.rel = 'noopener noreferrer';
-  primaryLink.innerHTML = `${escapeHtml(item.title)} <span class="external-arrow">↗</span>`;
-  titleGroup.appendChild(primaryLink);
-
-  const actionsDiv = document.createElement('div');
-  actionsDiv.className = 'card-actions';
-
-  const copyBtn = document.createElement('button');
-  copyBtn.className = 'action-icon-btn';
-  copyBtn.title = 'Copy link URL';
-  copyBtn.textContent = '📋';
-  copyBtn.addEventListener('click', () => copyUrlToClipboard(item.url, item.title, copyBtn));
-
-  const pinBtn = document.createElement('button');
-  pinBtn.className = `action-icon-btn${isPinned ? ' pinned' : ''}`;
-  pinBtn.title = isPinned ? 'Unpin from Essentials' : 'Pin to Essentials';
-  pinBtn.textContent = '📌';
-  pinBtn.addEventListener('click', () => togglePinItem(item));
-
-  actionsDiv.appendChild(copyBtn);
-  actionsDiv.appendChild(pinBtn);
-
-  topRow.appendChild(titleGroup);
-  topRow.appendChild(actionsDiv);
-  card.appendChild(topRow);
-
-  // Category, Tappable Subcategory & Auto-Detected Base64 Chip
-  const metaRow = document.createElement('div');
-  metaRow.className = 'card-meta-tags';
-
-  const catSpan = document.createElement('span');
-  catSpan.className = 'tag-cat';
-  catSpan.textContent = item.categoryLabel;
-
-  const subcatBtn = document.createElement('button');
-  const isSubcatActive = state.activeSubcategory === item.subcategory;
-  subcatBtn.className = `tag-subcat${isSubcatActive ? ' active' : ''}`;
-  subcatBtn.title = `Filter by ${item.subcategory}`;
-  subcatBtn.textContent = `▶ ${item.subcategory}`;
-  subcatBtn.addEventListener('click', () =>
-    selectSubcategoryFilter(item.categoryId, item.subcategory)
+  if (!saved) list = uniqueByUrl(list);
+  if (page === "Saved")
+    list.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  const limited = list.slice(0, limit);
+  let body = page === "Saved" ? "" : limited.map(card).join("");
+  if (page === "Saved" && list.length) {
+    visible = [];
+    body = [true, false]
+      .map((p) => {
+        const rows = limited.filter((i) => i.pinned === p);
+        return rows.length
+          ? heading(p ? "Pinned to Home" : "Recently saved") +
+              rows.map(card).join("")
+          : "";
+      })
+      .join("");
+  }
+  return (
+    (categories[page]
+      ? `<select aria-label="Subcategory"><option value="">All subcategories</option>${subs.map((s) => `<option ${s === sub ? "selected" : ""}>${h(s)}</option>`).join("")}</select>`
+      : "") +
+    (saved ? "" : chips("filter", ["All", "Recommended", "Saved"], filter)) +
+    (page === "Home shortcuts"
+      ? "<p>Open a bookmark to pin or unpin it.</p>"
+      : "") +
+    (page === "Collection" ? button("delete", "Delete collection") : "") +
+    (list.length
+      ? `<small>${list.length} results</small>` +
+        body +
+        (list.length > limit ? button("more", "Show more", "wide active") : "")
+      : `<p>${saved && !library.items.length ? "Tap a bookmark to save a resource here." : syncing ? "Loading resources…" : "No matches. Try another search or filter."}</p>`)
   );
-
-  metaRow.appendChild(catSpan);
-  metaRow.appendChild(subcatBtn);
-
-  const detectedB64 = findBase64InText(item.desc);
-  if (detectedB64) {
-    const b64Chip = document.createElement('button');
-    b64Chip.className = 'tag-b64-chip';
-    b64Chip.textContent = '🔓 Decode Base64';
-    b64Chip.addEventListener('click', () => openB64Modal(detectedB64));
-    metaRow.appendChild(b64Chip);
-  }
-
-  card.appendChild(metaRow);
-
-  if (item.desc) {
-    const descP = document.createElement('p');
-    descP.className = 'card-desc';
-    descP.textContent = item.desc;
-    card.appendChild(descP);
-  }
-
-  if (item.mirrors && item.mirrors.length > 0) {
-    const mirrorsWrap = document.createElement('div');
-    mirrorsWrap.className = 'mirrors-wrap';
-
-    const toggleBtn = document.createElement('button');
-    toggleBtn.className = 'mirrors-toggle-btn';
-    toggleBtn.textContent = `+ ${item.mirrors.length} Mirror${item.mirrors.length > 1 ? 's' : ''} / Links ▾`;
-
-    const mirrorsList = document.createElement('div');
-    mirrorsList.className = 'mirrors-list hidden';
-
-    item.mirrors.forEach((m, idx) => {
-      const mLink = document.createElement('a');
-      mLink.className = 'mirror-pill';
-      mLink.href = m.url;
-      mLink.target = '_blank';
-      mLink.rel = 'noopener noreferrer';
-      const displayLabel = m.label || formatMirrorLabel('', m.url, idx);
-      mLink.textContent = `${displayLabel} ↗`;
-      mirrorsList.appendChild(mLink);
-    });
-
-    toggleBtn.addEventListener('click', () => {
-      const isHidden = mirrorsList.classList.toggle('hidden');
-      toggleBtn.textContent = isHidden
-        ? `+ ${item.mirrors.length} Mirror${item.mirrors.length > 1 ? 's' : ''} / Links ▾`
-        : `Hide Links ▴`;
-    });
-
-    mirrorsWrap.appendChild(toggleBtn);
-    mirrorsWrap.appendChild(mirrorsList);
-    card.appendChild(mirrorsWrap);
-  }
-
-  return card;
 }
-
-function renderPinnedEssentials() {
-  const pins = Object.values(state.pinnedMap).sort((a, b) => (b.pinnedAt || 0) - (a.pinnedAt || 0));
-  els.pinnedCount.textContent = pins.length;
-  els.essentialsList.innerHTML = '';
-
-  if (pins.length === 0) {
-    els.essentialsList.innerHTML = `
-      <div class="empty-pins">
-        Tap <strong>📌</strong> on any resource below to pin your go-to links into this horizontal bar.
-      </div>
-    `;
-    return;
-  }
-
-  const frag = document.createDocumentFragment();
-  pins.forEach((item) => {
-    frag.appendChild(createCompactEssentialCard(item));
-  });
-  els.essentialsList.appendChild(frag);
-}
-
-// ============================================================================
-// 7. Category Pills, Subcategory Pills & Filtering
-// ============================================================================
-
-function renderCategoryPills() {
-  els.categoryPills.innerHTML = '';
-
-  const allPill = document.createElement('button');
-  allPill.className = `cat-pill${state.activeCategory === 'all' ? ' active' : ''}`;
-  allPill.textContent = '⚡ All';
-  allPill.addEventListener('click', () => {
-    state.activeCategory = 'all';
-    state.activeSubcategory = 'all';
-    renderCategoryPills();
-    renderSubcategoryPills();
-    applyFiltersAndRender(true);
-  });
-  els.categoryPills.appendChild(allPill);
-
-  FMHY_SOURCES.forEach((src) => {
-    const pill = document.createElement('button');
-    pill.className = `cat-pill${state.activeCategory === src.id ? ' active' : ''}`;
-    pill.textContent = src.label;
-    pill.addEventListener('click', () => {
-      if (state.activeCategory !== src.id) {
-        state.activeCategory = src.id;
-        state.activeSubcategory = 'all';
-      }
-      renderCategoryPills();
-      renderSubcategoryPills();
-      applyFiltersAndRender(true);
-    });
-    els.categoryPills.appendChild(pill);
-  });
-}
-
-function renderSubcategoryPills() {
-  if (state.activeCategory === 'all' && state.activeSubcategory === 'all') {
-    els.subcategoryPills.classList.add('hidden');
-    els.subcategoryPills.innerHTML = '';
-    return;
-  }
-
-  const subcatSet = new Set();
-  state.allItems.forEach((item) => {
-    if (state.activeCategory === 'all' || item.categoryId === state.activeCategory) {
-      if (item.subcategory) subcatSet.add(item.subcategory);
-    }
-  });
-
-  const subcats = Array.from(subcatSet);
-  if (subcats.length <= 1) {
-    els.subcategoryPills.classList.add('hidden');
-    return;
-  }
-
-  els.subcategoryPills.classList.remove('hidden');
-  els.subcategoryPills.innerHTML = '';
-
-  const allSubBtn = document.createElement('button');
-  allSubBtn.className = `subcat-pill${state.activeSubcategory === 'all' ? ' active' : ''}`;
-  allSubBtn.textContent = 'All Sections';
-  allSubBtn.addEventListener('click', () => {
-    state.activeSubcategory = 'all';
-    renderSubcategoryPills();
-    applyFiltersAndRender(true);
-  });
-  els.subcategoryPills.appendChild(allSubBtn);
-
-  subcats.forEach((subName) => {
-    const btn = document.createElement('button');
-    btn.className = `subcat-pill${state.activeSubcategory === subName ? ' active' : ''}`;
-    btn.textContent = `▶ ${subName}`;
-    btn.addEventListener('click', () => {
-      state.activeSubcategory = state.activeSubcategory === subName ? 'all' : subName;
-      renderSubcategoryPills();
-      applyFiltersAndRender(true);
-    });
-    els.subcategoryPills.appendChild(btn);
-  });
-}
-
-function applyFiltersAndRender(resetLimit = true) {
-  if (resetLimit) {
-    state.renderLimit = 60;
-  }
-
-  const q = state.searchQuery.trim().toLowerCase();
-
-  if (state.activeSubcategory !== 'all') {
-    els.clearSubcatBtn.classList.remove('hidden');
-    els.activeSubcatLabel.textContent = `▶ ${state.activeSubcategory}`;
-  } else {
-    els.clearSubcatBtn.classList.add('hidden');
-  }
-
-  state.filteredItems = state.allItems.filter((item) => {
-    if (state.activeCategory !== 'all' && item.categoryId !== state.activeCategory) {
-      return false;
-    }
-    if (state.activeSubcategory !== 'all' && item.subcategory !== state.activeSubcategory) {
-      return false;
-    }
-    if (state.starredOnly && !item.starred) {
-      return false;
-    }
-    if (q) {
-      const hay = `${item.title} ${item.desc} ${item.subcategory} ${item.url}`.toLowerCase();
-      return hay.includes(q);
-    }
+function uniqueByUrl(items) {
+  const seen = new Set();
+  return items.filter((item) => {
+    if (seen.has(item.url)) return false;
+    seen.add(item.url);
     return true;
   });
-
-  els.resultsCount.textContent = `${state.filteredItems.length.toLocaleString()} items`;
-  renderFeedList();
 }
-
-function renderFeedList() {
-  els.resourcesList.innerHTML = '';
-
-  if (state.filteredItems.length === 0) {
-    if (!state.isSyncing) {
-      els.resourcesList.innerHTML = `
-        <div class="empty-pins">
-          No matching resources found. Try toggling off <strong>⭐ Starred</strong> or clearing your subcategory/search filter.
-        </div>
-      `;
-    }
-    els.loadMoreWrap.classList.add('hidden');
-    return;
+function home() {
+  const pins = library.items.filter((i) => i.pinned);
+  return (
+    search(true) +
+    heading("Essentials", "Saved") +
+    (pins.length
+      ? `<div class="rail">${pins.map((i) => link(i, mark(i) + h(i.title))).join("")}</div>`
+      : "<p>Save a resource and pin it here for quick access.</p>") +
+    heading("Categories", "Browse") +
+    tiles(true) +
+    heading("Recommended", "Recommended") +
+    uniqueByUrl(resources.filter((i) => i.starred))
+      .slice(0, 6)
+      .map(card)
+      .join("")
+  );
+}
+function settingsPage(page) {
+  switch (page) {
+    case "Settings":
+      return Object.entries(settings)
+        .map(([k, v]) =>
+          button(
+            "go:" + k,
+            icon(v) +
+              "<span>" +
+              k +
+              (k === "Appearance"
+                ? "<small>" + (prefs.theme || "Vault") + "</small>"
+                : "") +
+              "</span>" +
+              icon("chevron-right"),
+            "wide panel",
+          ),
+        )
+        .join("");
+    case "Appearance":
+      return (
+        heading("Theme") +
+        '<div class="themes">' +
+        ["Vault", "Material"]
+          .map((t) =>
+            button(
+              "theme:" + t,
+              `<div class="preview ${t}">Browse <div>${Object.values(categories)
+                .slice(0, 6)
+                .map(([, s, c]) => `<i style="--tint:${c}">${icon(s)}</i>`)
+                .join("")}</div></div>${t}`,
+              (prefs.theme || "Vault") === t ? "active" : "",
+            ),
+          )
+          .join("") +
+        "</div>" +
+        heading("List density") +
+        chips(
+          "density",
+          ["Comfortable", "Compact"],
+          prefs.density || "Comfortable",
+        ) +
+        heading("Text size") +
+        `<input aria-label="Text size" type="range" min="14" max="21" value="${prefs.size || 16}"><label class="wide panel">Reduce motion<input type="checkbox" ${prefs.reduce ? "checked" : ""}></label>`
+      );
+    case "Sync & offline":
+      return (
+        `<p>${resources.length} resources · Last update ${h(localStorage.getItem(META_STORAGE_KEY) || "pending")}</p><p>The directory is available offline after sync. External sites need a connection.</p>` +
+        button("sync", "Sync now", "wide active")
+      );
+    case "Privacy":
+      return "<p>Bookmarks and preferences stay on this device. Sync requests the directory from GitHub. Opening a link connects to that website.</p>";
+    case "Backup & restore":
+      return (
+        "<p>Export bookmarks, pins and collections. Import merges a Vault or Essentials backup with your library.</p>" +
+        button("copyBackup", "Copy backup JSON", "wide panel") +
+        button("export", "Export JSON", "wide panel") +
+        button("import", "Import JSON", "wide panel")
+      );
+    case "About FMHY Vault":
+      return '<p>Unofficial Android companion for <a href="https://fmhy.net" target="_blank">FMHY</a>.</p><a href="lucide-license.txt">Lucide icon license</a>';
+    case "Base64 utility":
+      return `<textarea id="raw" aria-label="Input" placeholder="Paste text or Base64">${h(view.token)}</textarea>${button("paste", "Paste")}${button("decodeText", "Decode")}${button("encode", "Encode")}<textarea id="output" readonly aria-label="Output"></textarea>${button("copyOutput", "Copy result")}`;
   }
+}
 
-  const slice = state.filteredItems.slice(0, state.renderLimit);
-  const frag = document.createDocumentFragment();
-  slice.forEach((item) => {
-    frag.appendChild(createResourceCard(item));
-  });
-  els.resourcesList.appendChild(frag);
-
-  if (state.filteredItems.length > state.renderLimit) {
-    els.loadMoreWrap.classList.remove('hidden');
-    const remaining = state.filteredItems.length - state.renderLimit;
-    els.loadMoreBtn.textContent = `Show More (${remaining.toLocaleString()} remaining)`;
-  } else {
-    els.loadMoreWrap.classList.add('hidden');
+function render() {
+  const page = view.page;
+  const tab = tabs[page]
+    ? page
+    : page === "Collection"
+      ? "Saved"
+      : settings[page]
+        ? "Settings"
+        : "Browse";
+  $("nav").innerHTML = Object.entries(tabs)
+    .map(([t, s]) => button("go:" + t, icon(s) + t, t === tab ? "active" : ""))
+    .join("");
+  visible = [];
+  const title =
+    page === "Home"
+      ? icon("zap") + "FMHY Vault"
+      : h(view.group || categories[page]?.[0] || page);
+  const header = `<header>${tabs[page] ? "" : button("back", icon("arrow-left"), "", "Back")}<h1>${title}</h1>${page === "Home" ? button("sync", icon("refresh-cw"), "", "Sync") : ""}</header>`;
+  const status =
+    `<div class="progress" role="status">${progress || (!navigator.onLine ? "Offline" : "")}</div>` +
+    (!resources.length && !syncing && tab !== "Settings" && tab !== "Saved"
+      ? button("sync", "Sync directory", "wide active")
+      : "");
+  let body;
+  if (page === "Home") body = home();
+  else if (page === "Browse") body = search() + tiles(false);
+  else if (tab === "Settings" && page !== "Home shortcuts")
+    body = settingsPage(page);
+  else
+    body =
+      (page === "Home shortcuts" ? "" : search()) +
+      (page === "Saved"
+        ? chips(
+            "mode",
+            ["All saved", "Collections"],
+            view.folders ? "Collections" : "All saved",
+          )
+        : "") +
+      "<section>" +
+      results() +
+      "</section>";
+  main.innerHTML = header + status + body;
+  if (view.token) convert(false);
+}
+function convert(encode) {
+  try {
+    $("#output").value = (encode ? encodeBase64Input : decodeBase64Input)(
+      $("#raw").value,
+    );
+  } catch {
+    $("#output").value = "";
+    showToast("Invalid input");
   }
 }
-
-// ============================================================================
-// 8. Utilities & Initialization
-// ============================================================================
-
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+function add(item) {
+  const row = { ...item, pinned: false, groups: [] };
+  library.items.unshift(row);
+  return row;
 }
-
-let toastTimer = null;
-function showToast(msg) {
-  els.toast.textContent = msg;
-  els.toast.classList.remove('hidden');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    els.toast.classList.add('hidden');
-  }, 2400);
+let selected;
+function menu(item) {
+  selected = item;
+  const row = library.items.find((i) => i.url === item.url);
+  modal.innerHTML =
+    button("close", icon("x"), "close", "Close") +
+    "<h2>" +
+    h(item.title) +
+    "</h2>" +
+    button("copy", icon("copy") + "Copy link", "wide") +
+    button(
+      "pin",
+      icon("pin") + (row?.pinned ? "Unpin from Home" : "Pin to Home"),
+      "wide",
+    ) +
+    (row
+      ? button("remove", "Remove bookmark", "wide")
+      : button("add", "Save bookmark", "wide")) +
+    heading("Collections") +
+    library.groups
+      .map((g, j) =>
+        button(
+          "toggle:" + j,
+          icon(row?.groups.includes(g) ? "check" : "folder") + h(g),
+          "wide panel",
+        ),
+      )
+      .join("") +
+    button("create", "+ New collection", "wide active");
+  modal.showModal();
 }
-
-async function initApp() {
-  loadPins();
-  renderCategoryPills();
-  renderPinnedEssentials();
-
-  els.syncBtn.addEventListener('click', () => syncAllFromGitHub());
-
-  // Base64 Modal Events
-  els.b64OpenBtn.addEventListener('click', () => openB64Modal());
-  els.b64CloseBtn.addEventListener('click', closeB64Modal);
-  els.b64Modal.addEventListener('click', (e) => {
-    if (e.target === els.b64Modal) closeB64Modal();
-  });
-
-  els.b64Input.addEventListener('input', () => updateB64ModalOutput('decode'));
-  els.b64DecodeBtn.addEventListener('click', () => updateB64ModalOutput('decode'));
-  els.b64EncodeBtn.addEventListener('click', () => updateB64ModalOutput('encode'));
-
-  els.b64PasteBtn.addEventListener('click', async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
-        els.b64Input.value = text;
-        updateB64ModalOutput('decode');
-        showToast('Pasted from clipboard');
+document.onclick = async (e) => {
+  const btn = e.target.closest("[data-action]");
+  if (!btn) return;
+  const [action, value] = btn.dataset.action.split(":");
+  const item = visible[value];
+  const saved = library.items.find((i) => i.url === (item || selected)?.url);
+  const group = library.groups[value];
+  modal.close();
+  switch (action) {
+    case "go":
+      if (value === view.page) {
+        scrollTo(0, 0);
+        return;
       }
-    } catch (err) {
-      els.b64Input.focus();
-      showToast('Long-press inside the box to paste');
-    }
-  });
-
-  els.b64ClearBtn.addEventListener('click', () => {
-    els.b64Input.value = '';
-    updateB64ModalOutput('decode');
-    els.b64Input.focus();
-  });
-
-  els.b64CopyBtn.addEventListener('click', () => {
-    const out = els.b64Output.value;
-    if (!out) {
-      showToast('Nothing to copy yet');
+      return navigate(value);
+    case "back":
+      return history.back();
+    case "sync":
+      return sync();
+    case "save":
+      if (saved) return menu(item);
+      add(item);
+      showToast("Saved");
+      break;
+    case "menu":
+      return menu(item);
+    case "close":
       return;
+    case "copy":
+      return copyUrlToClipboard(selected.url, selected.title);
+    case "add":
+      add(selected);
+      break;
+    case "remove":
+      library.items = library.items.filter((i) => i !== saved);
+      break;
+    case "pin":
+      (saved || add(selected)).pinned = !saved?.pinned;
+      break;
+    case "create":
+    case "new": {
+      const name = prompt("Collection name")?.trim();
+      if (!name) return;
+      if (library.groups.includes(name))
+        return showToast("Collection already exists");
+      library.groups.push(name);
+      if (action === "create") (saved || add(selected)).groups.push(name);
+      else view.q = "";
+      break;
     }
-    copyUrlToClipboard(out, 'decoded text', els.b64CopyBtn);
-  });
-
-  els.clearSubcatBtn.addEventListener('click', () => {
-    state.activeSubcategory = 'all';
-    renderSubcategoryPills();
-    applyFiltersAndRender(true);
-  });
-
-  els.starredToggle.addEventListener('click', () => {
-    state.starredOnly = !state.starredOnly;
-    els.starredToggle.classList.toggle('active', state.starredOnly);
-    els.starredToggle.setAttribute('aria-pressed', String(state.starredOnly));
-    applyFiltersAndRender(true);
-  });
-
-  let searchTimeout = null;
-  els.searchInput.addEventListener('input', (e) => {
-    const val = e.target.value;
-    els.clearSearchBtn.classList.toggle('hidden', !val);
-    clearTimeout(searchTimeout);
-    searchTimeout = setTimeout(() => {
-      state.searchQuery = val;
-      applyFiltersAndRender(true);
-    }, 80);
-  });
-
-  els.clearSearchBtn.addEventListener('click', () => {
-    els.searchInput.value = '';
-    els.clearSearchBtn.classList.add('hidden');
-    state.searchQuery = '';
-    applyFiltersAndRender(true);
-  });
-
-  els.loadMoreBtn.addEventListener('click', () => {
-    state.renderLimit += 60;
-    renderFeedList();
-  });
-
-  els.exportPinsBtn.addEventListener('click', exportPinsBackup);
-  els.importPinsBtn.addEventListener('click', () => els.importFileInput.click());
-  els.importFileInput.addEventListener('change', (e) => {
-    if (e.target.files && e.target.files[0]) {
-      importPinsBackup(e.target.files[0]);
-      e.target.value = '';
+    case "toggle": {
+      const row = saved || add(selected);
+      row.groups = row.groups.includes(group)
+        ? row.groups.filter((g) => g !== group)
+        : [...row.groups, group];
+      break;
     }
-  });
-
-  const cachedItems = await loadDatasetFromCache();
-  const lastSync = localStorage.getItem(META_STORAGE_KEY);
-
-  if (cachedItems && cachedItems.length > 0) {
-    state.allItems = cachedItems;
-    els.syncStatus.textContent = `Cached: ${lastSync || 'Offline Ready'} (${cachedItems.length.toLocaleString()} links)`;
-    renderSubcategoryPills();
-    applyFiltersAndRender(true);
-  } else {
-    els.syncStatus.textContent = 'Syncing FMHY repo...';
-    await syncAllFromGitHub();
+    case "folder":
+      return navigate("Collection", { group });
+    case "delete":
+      if (!confirm("Delete collection? Bookmarks will stay saved.")) return;
+      library.groups = library.groups.filter((g) => g !== view.group);
+      library.items.forEach(
+        (i) => (i.groups = i.groups.filter((g) => g !== view.group)),
+      );
+      persist();
+      return history.back();
+    case "mode":
+      view.folders = value === "Collections";
+      view.q = "";
+      return render();
+    case "more":
+      view.limit += 40;
+      return render();
+    case "filter":
+      view.filter = value;
+      view.limit = 40;
+      return render();
+    case "theme":
+    case "density":
+      prefs[action] = value;
+      apply();
+      return render();
+    case "copyBackup":
+      return copyUrlToClipboard(JSON.stringify(library), "backup");
+    case "export":
+      return exportLibrary();
+    case "import":
+      return $("#backup").click();
+    case "decode":
+      return navigate("Base64 utility", { token: findBase64InText(item.desc) });
+    case "encode":
+    case "decodeText":
+      return convert(action === "encode");
+    case "copyOutput":
+      return copyUrlToClipboard($("#output").value, "result");
+    case "paste":
+      try {
+        $("#raw").value = await navigator.clipboard.readText();
+        convert(false);
+      } catch {
+        showToast("Paste directly into the input");
+      }
+      return;
+    default:
+      return;
   }
-}
-
-document.addEventListener('DOMContentLoaded', initApp);
+  persist();
+};
+main.oninput = ({ target }) => {
+  if (target.id === "query") {
+    view.q = target.value;
+    view.limit = 40;
+    $("section").innerHTML = results();
+  }
+  if (target.tagName === "SELECT") {
+    view.sub = target.value;
+    view.limit = 40;
+    render();
+  }
+  if (target.type === "range") {
+    prefs.size = target.value;
+    apply();
+  }
+  if (target.type === "checkbox") {
+    prefs.reduce = target.checked;
+    apply();
+  }
+  if (target.id === "raw") {
+    try {
+      $("#output").value = decodeBase64Input(target.value);
+    } catch {
+      $("#output").value = "";
+    }
+  }
+};
+onoffline = ononline = () =>
+  ($(".progress").textContent =
+    progress || (navigator.onLine ? "" : "Offline"));
+loadDatasetFromCache()
+  .then((rows) => {
+    resources = rows || [];
+    if (resources.length || !navigator.onLine) render();
+    else sync();
+  })
+  .catch(() => sync());
